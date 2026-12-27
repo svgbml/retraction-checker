@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- CSP -->
+<title>Intrekkingscheck</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1 data-t="app"></h1>
+  <div class="row">
+    <label class="file"><span data-t="choose"></span><input type="file" id="files" accept=".docx,.bib,.ris,.nbib,.txt,.csv"></label>
+    <button type="button" id="clear" data-t="clear"></button>
+    <button type="button" id="help" data-t="help"></button>
+    <button type="button" id="lang"></button>
+  </div>
+</header>
+<div id="update" role="status" hidden>
+  <p id="updateText"></p>
+  <button type="button" id="updateInstall" class="act" data-t="updateInstall"></button>
+  <button type="button" id="updateLater" data-t="updateLater"></button>
+</div>
+<main>
+  <section id="start">
+    <h2 data-t="startTitle"></h2>
+    <p data-t="startText"></p>
+    <label class="paste" for="paste" data-t="pasteLabel"></label>
+    <textarea id="paste" rows="9" spellcheck="false"></textarea>
+    <label class="check"><input type="checkbox" id="online"><span data-t="online"></span></label>
+    <div class="row"><button type="button" id="go" class="act" data-t="go"></button><button type="button" id="example" data-t="example"></button></div>
+  </section>
+  <div id="busy" hidden><p id="busyText"></p><progress id="bar" max="1"></progress></div>
+  <p id="status" role="status"></p>
+  <section id="work" hidden>
+    <div class="head"><h2 id="verdict"></h2><button type="button" id="save" data-t="save"></button></div>
+    <p id="scope"></p>
+    <p id="trouble" class="trouble" hidden></p>
+    <ol id="flagged"></ol>
+    <details id="cleanBox"><summary id="cleanTitle"></summary><p id="cleanNote"></p><ol id="clean"></ol></details>
+  </section>
+</main>
+<footer><p id="source"></p><button type="button" id="refresh" data-t="refresh"></button></footer>
+<div id="hint" hidden data-t="release"></div>
+<dialog id="about" aria-labelledby="aboutTitle">
+  <h2 id="aboutTitle" data-t="help"></h2>
+  <h3 data-t="limitsTitle"></h3><ul id="limits"></ul>
+  <p><a href="https://www.icmje.org/recommendations/browse/manuscript-preparation/preparing-for-submission.html" target="_blank" rel="noreferrer" data-t="rule"></a></p>
+  <h3 data-t="networkTitle"></h3><p id="network"></p>
+  <div id="updates">
+    <h3 data-t="updateTitle"></h3>
+    <label class="check"><input type="checkbox" id="updateAuto"><span data-t="updateAuto"></span></label>
+    <div class="row"><button type="button" id="updateCheck" data-t="updateCheck"></button><a id="updatePage" target="_blank" rel="noreferrer" data-t="updatePage"></a></div>
+    <p id="updateState" role="status"></p>
+  </div>
+  <label class="pick"><span data-t="theme"></span><select id="theme"></select></label>
+  <form method="dialog"><button class="act" data-t="close"></button></form>
+</dialog>
+<script src="tool.js"></script>
+<script src="kit-text.js"></script>
+<script src="kit.js"></script>
+<script src="docx.js"></script>
+<script src="calc.js"></script>
+<script src="refs.js"></script>
+<script src="online.js"></script>
+<script src="example.js"></script>
+<script src="text.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
