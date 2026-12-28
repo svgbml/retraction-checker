@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const TOOL = require('./tool.js');
-for (const f of ['kit-text', 'kit', 'calc', 'refs', 'online', 'example', 'text']) require(`./${f}.js`);
+for (const f of ['kit-text', 'kit', 'calc', 'refs', 'pdf', 'online', 'example', 'text']) require(`./${f}.js`);
 const read = (f) => fs.readFileSync(`${__dirname}/${f}`, 'utf8');
 
 // ---------- this tool: only invented papers, no internet ----------
@@ -130,9 +130,53 @@ test('Crossref and PubMed add what the list misses, and a failure is reported', 
   assert.deepEqual(failed, []);
   assert.equal(results[3].records[0].date, '2026-03-04');
   assert.ok(asked.every((u) => !/Blowfly|Dorrestijn|Aalders/i.test(u)), 'only numbers are sent');
+  let turn = 0;
+  const many = Array.from({ length: 90 }, (_, i) => look(`10.5555/many.${i}`)), partly = await Online.add(many, async (url) => (url.includes('crossref') && ++turn === 2 ? { ok: false, status: 400 } : reply({ message: { items: [{ DOI: '10.5555/many.85', title: ['x'], 'updated-by': [{ type: 'retraction', DOI: '10.5555/n2' }] }] } })));
+  assert.deepEqual(partly.failed, ['Crossref']);
+  assert.equal(partly.results[85].status, 'retracted', 'one missed question does not lose the others');
   const down = await Online.add(first, async () => ({ ok: false, status: 403 }));
   assert.deepEqual(down.failed, ['Crossref', 'PubMed']);
   assert.deepEqual(down.results.map((r) => r.status), first.map((r) => r.status));
+});
+
+// ---------- PDFs: made here, with invented papers ----------
+const { makePdf, folder } = require('./test-pdf.js');
+const openPdf = async (pages, info) => {
+  const lib = `${__dirname}/vendor/pdfjs/`, pdfjs = await import(`${lib}pdf.min.mjs`);
+  pdfjs.GlobalWorkerOptions.workerSrc = `${lib}pdf.worker.min.mjs`;
+  Pdf.use(pdfjs);
+  return Pdf.doc(await Pdf.read(new Uint8Array(makePdf(pages, info))));
+};
+
+test('a PDF gives its own DOI and title, and the references with hanging indent over two pages', async () => {
+  const d = await openPdf(folder['Aalders 2019.pdf']);
+  assert.equal(d.paper.title, 'Touch DNA recovery from braided nylon rope after seven days outdoors');
+  assert.equal(d.paper.doi, '10.5555/jif.2019.0201');
+  assert.equal(Retract.check(d.paper.ref, idx).status, 'retracted');
+  assert.deepEqual(d.refs.map((r) => r.text.split(',')[0]), ['Brontsema', 'Castelijns', 'Dorrestijn', 'Hoogervorst']);
+  assert.deepEqual(d.refs.map((r) => Retract.check(r, idx).status), ['none', 'retracted', 'none', 'none']);
+  assert.match(d.refs[2].text, /10\.5555\/fel\.2018\.0088/, 'a DOI that was broken off at the end of a line');
+});
+test('a PDF with a numbered list: notes behind the list and the DOI of the paper itself are not references', async () => {
+  const d = await openPdf(folder['Pruim 2024.pdf']);
+  assert.equal(d.paper.doi, '10.5555/tis.2024.0101');
+  assert.equal(Retract.check(d.paper.ref, idx).status, 'none', 'its reference list is on page 1 as well');
+  assert.deepEqual(d.refs.map((r) => r.n), [1, 2, 3]);
+  assert.ok(!JSON.stringify(d.refs).includes('tis.2024.0101'));
+  assert.deepEqual(d.refs.map((r) => Retract.check(r, idx).status), ['concern', 'none', 'corrected']);
+});
+test('a PDF that calls itself retracted, one without text and a damaged one', async () => {
+  const said = await openPdf([[[18, 60, 760, 'RETRACTED ARTICLE: An invented study of lamp oil on glass'], [10, 60, 700, 'Tess Pruim, 2020']]]);
+  assert.equal(Retract.check(said.paper.ref, idx).why, 'says');
+  const about = await openPdf([[[18, 60, 760, 'How often are retracted papers cited in theses?'], [10, 60, 700, 'We looked at 40 (retracted) papers, such as 10.5555/jif.2019.0201.']]]);
+  assert.equal(Retract.check({ ...about.paper.ref, doi: undefined }, idx).status, 'none');
+  assert.equal((await openPdf([[]])).error, 'pdfScan');
+  await assert.rejects(Pdf.read(new Uint8Array([37, 80, 68, 70, 45, 49])), { code: 'pdfBad' });
+});
+test('a notice stays a notice, also when Crossref shows "Retracted:" in its title', () => {
+  const res = look('Notice. https://doi.org/10.5555/irb.2023.0040');
+  assert.equal(res.status, 'notice');
+  assert.equal(Retract.merge(res, [rec('retracted', '2023-02-20', { source: 'crossref', by: 'doi' })]).status, 'notice');
 });
 
 // ---------- the same in every tool: keep these ----------

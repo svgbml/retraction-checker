@@ -2,7 +2,8 @@
 // The screen. kit.js supplies $, el, t, num, download, readText, onFiles, recall and remember.
 const API = 'https://gitlab.com/api/v4/projects/61336882/repository/', DAY = 864e5;
 let list = null;    // { records, date, fetched } and later .index
-let work = null;    // { refs, results, name, from, failed, example, asked, stale }
+let work = null;    // { refs, results, name, from, failed, example, asked, stale } for one list, or { docs, failed, asked, stale, skipped, busy } for PDFs and folders
+                    // docs: [{ name, title, paper, refs, listed, error, res, results }]
 let message = null, busy = null, running = 0;
 
 // ---------- the list, kept in the browser between visits ----------
@@ -88,7 +89,6 @@ async function openFile(file) {
   message = null;
   try {
     const head = new Uint8Array(await file.slice(0, 4).arrayBuffer()), sign = String.fromCharCode(...head);
-    if (sign === '%PDF') throw { code: 'pdf' };
     if (sign.startsWith('PK') || sign === '\xd0\xcf\x11\xe0') {
       const { blocks } = await Docx.read(new Uint8Array(await file.arrayBuffer())), { refs, from } = Refs.fromWord(blocks);
       return await run(refs, file.name, from);
@@ -104,6 +104,61 @@ async function openFile(file) {
     }
     await run(Refs.fromAny(text), file.name, 'list');
   } catch (e) { message = [e.code in TEXT.nl ? e.code : 'failed']; setBusy(null); render(); }
+}
+
+// ---------- PDFs and folders ----------
+const READS = /\.(?:pdf|docx|bib|ris|nbib)$/i;
+const isPdf = async (file) => (await file.slice(0, 1024).text()).includes('%PDF-');
+async function readDoc({ path, file }) {
+  const doc = { name: path, refs: [], results: [] };
+  try {
+    if (await isPdf(file)) return Object.assign(doc, Pdf.doc(await Pdf.read(new Uint8Array(await file.arrayBuffer()))));
+    if (/\.docx$/i.test(path)) { const { blocks } = await Docx.read(new Uint8Array(await file.arrayBuffer())); doc.refs = Refs.fromWord(blocks).refs; } else doc.refs = Refs.fromAny(await readText(file));
+    doc.listed = doc.refs.length > 0;
+  } catch (e) { doc.error = e.code in TEXT.nl ? e.code : 'failed'; }
+  return doc;
+}
+// files: [{ path, file }]. The papers themselves come first, because that answer is short to get; then all their references.
+async function runDocs(files) {
+  const turn = ++running, alive = () => { if (turn !== running) throw { code: 'stopped' }; };
+  const wanted = files.filter(({ path }) => !/(?:^|\/)(?:\.|~\$)/.test(path)), readable = wanted.filter(({ path }) => files.length === 1 || READS.test(path)).sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+  message = null; work = null;
+  if (!readable.length) { message = ['noFiles']; return render(); }
+  try {
+    setBusy('busyRead', 0);
+    render();
+    const docs = [];
+    for (const f of readable) { docs.push(await readDoc(f)); alive(); setBusy('busyRead', docs.length / readable.length); }
+    if (docs.length === 1 && docs[0].error) { message = [docs[0].error]; setBusy(null); return render(); }
+    const stale = await needList(), asked = recall('online', true), failed = new Set();
+    alive();
+    setBusy('busyCheck');
+    for (const d of docs) { await breathe(); alive(); if (d.paper) d.res = Retract.check(d.paper.ref, list.index); d.results = d.refs.map((r) => Retract.check(r, list.index)); }
+    work = { docs, failed: [], asked, stale, skipped: wanted.length - readable.length, busy: asked };
+    render();
+    if (asked) {
+      const ask = async (key, results) => {
+        setBusy(key, 0);
+        const r = await Online.add(results, undefined, (part) => { alive(); setBusy(key, part); });
+        alive();
+        r.failed.forEach((f) => failed.add(f));
+        return r;
+      };
+      const papers = docs.filter((d) => d.paper);
+      const own = await ask('busyPapers', papers.map((d) => d.res));
+      papers.forEach((d, i) => { d.res = own.results[i]; d.paper.title = own.titles.get(d.paper.doi) || d.paper.title; });
+      render();
+      const all = await ask('busyOnline', docs.flatMap((d) => d.results));
+      let at = 0;
+      for (const d of docs) { d.results = all.results.slice(at, at + d.results.length); at += d.results.length; }
+      Object.assign(work, { failed: [...failed].sort(), busy: false });
+    }
+  } catch (e) {
+    if (turn !== running) return;
+    message = [e.code in TEXT.nl ? e.code : 'failed'];
+  }
+  setBusy(null);
+  render();
 }
 function example() {
   running++;
@@ -163,7 +218,41 @@ function flaggedItem(ref, res) {
   const date = status !== 'possible' && status !== 'notice' && main?.date;
   return el('li', { className: status }, el('div', { className: 'stamp' }, t(status), ...(date ? [el('small', {}, day(date))] : [])), el('div', {}, refLine(ref, res.marks), why));
 }
-const count = (...s) => work.results.filter((r) => s.includes(r.status)).length;
+const count = (results, ...s) => results.filter((r) => s.includes(r.status)).length;
+const plural = (key, n, vars) => t(n === 1 ? `${key}1` : `${key}N`, { n: num(n), ...vars });
+
+// One paper: a stamp when the paper itself has a notice, and below it the references that have one.
+function docItem(d) {
+  const own = d.res && d.res.status !== 'none', bad = count(d.results, 'retracted'), flags = d.refs.map((ref, i) => ({ ref, res: d.results[i] })).filter((p) => p.res.status !== 'none').sort(byRank);
+  const body = own ? flaggedItem({ text: d.paper.title || d.name }, { ...d.res, marks: [] }) : el('li', { className: bad ? 'cites' : 'mild' }, el('div', { className: 'tally' }, el('b', {}, num(bad || flags.length)), t(bad ? 'ofRefs' : 'ofRefsMild', { total: num(d.refs.length) })), el('div', {}, el('p', { className: 'ref' }, d.paper?.title || d.name)));
+  const main = body.lastElementChild;
+  if (d.paper?.title) main.firstElementChild.after(el('p', { className: 'dim name' }, d.name));
+  if (own && d.refs.length) main.append(el('p', { className: 'also' }, t('cites', { n: num(bad), total: num(d.refs.length) })));
+  else if (own) main.append(el('p', { className: 'also dim' }, t('noList')));
+  if (flags.length) main.append(el('details', { open: work.docs.length === 1 || !own && flags.length < 4 }, el('summary', {}, plural('showRefs', flags.length)), el('ol', { className: 'flags' }, ...flags.map((p) => flaggedItem(p.ref, p.res)))));
+  return body;
+}
+const byRank = (a, b) => Retract.ORDER.indexOf(a.res.status) - Retract.ORDER.indexOf(b.res.status);
+function renderDocs() {
+  const { docs } = work, read = docs.filter((d) => !d.error), papers = read.filter((d) => d.paper), refs = read.flatMap((d) => d.results), own = papers.filter((d) => d.res.status === 'retracted').length, cited = count(refs, 'retracted');
+  const single = docs.length === 1;
+  $('verdict').textContent = single ? (own ? t('oneRetracted') : t(cited > 1 ? 'verdictN' : `verdict${cited}`, { n: num(cited) })) : papers.length ? t(own > 1 ? 'papersN' : `papers${own}`, { n: num(own), total: num(papers.length) }) : t(cited > 1 ? 'verdictN' : `verdict${cited}`, { n: num(cited) });
+  const citing = read.filter((d) => count(d.results, 'retracted')).length, missing = docs.length - read.length;
+  $('scope').textContent = [single ? t('scopeFile', { total: num(refs.length), name: docs[0].name }) : t('scopeDocs', { total: num(refs.length), files: num(read.length) }), !single && citing && plural('citing', citing), missing && t('unread', { n: num(missing) }), work.skipped && t('skipped', { n: num(work.skipped) })].filter(Boolean).join(' ');
+  const flagged = read.filter((d) => (d.res && d.res.status !== 'none') || d.results.some((r) => r.status !== 'none'));
+  // First papers with a notice of their own, by how serious it is; then by the number of retracted references.
+  const rank = (d) => [d.res && d.res.status !== 'none' ? Retract.ORDER.indexOf(d.res.status) : 50, -count(d.results, 'retracted'), -count(d.results, 'concern', 'possible')];
+  flagged.sort((a, b) => { const p = rank(a), q = rank(b); return p[0] - q[0] || p[1] - q[1] || p[2] - q[2]; });
+  $('flagged').replaceChildren(...flagged.map(docItem));
+  const bad = docs.filter((d) => d.error), clean = read.filter((d) => !flagged.includes(d));
+  $('badBox').hidden = !bad.length;
+  $('badTitle').textContent = plural('badFiles', bad.length);
+  $('bad').replaceChildren(...bad.map((d) => el('li', {}, el('p', { className: 'ref' }, d.name), el('span', { className: 'dim' }, t(d.error)))));
+  $('cleanBox').hidden = !clean.length;
+  $('cleanTitle').textContent = plural('cleanDocs', clean.length);
+  $('cleanNote').textContent = t('cleanNote', { n: num(count(refs, 'none') - refs.filter((r) => r.status === 'none' && r.checkedBy !== 'title').length) });
+  $('clean').replaceChildren(...clean.map((d) => el('li', {}, el('p', { className: 'ref' }, d.paper?.title || d.name), el('span', { className: 'dim' }, [d.paper?.title && d.name, d.paper && !d.paper.doi && t('noDoi'), d.refs.length ? plural('refs', d.refs.length) : t('noList')].filter(Boolean).join('. ').replace(/\.?$/, '.')))));
+}
 
 function render() { // called at the start and after a change of language
   $('start').hidden = !!work;
@@ -174,14 +263,17 @@ function render() { // called at the start and after a change of language
   renderBusy();
   renderSource();
   if (!work) return;
-  const { refs, results } = work, total = refs.length, n = count('retracted'), extra = [['alsoConcern', count('concern')], ['alsoPossible', count('possible')], ['alsoOther', count('corrected', 'reinstated', 'misc', 'notice')]];
-  $('verdict').textContent = t(n > 1 ? 'verdictN' : `verdict${n}`, { n: num(n) });
-  $('scope').textContent = [work.from === 'loose' ? t('scopeLoose', { total: num(total) }) : total === 1 ? t('scopeOne') : work.name ? t('scopeFile', { total: num(total), name: work.name }) : t('scopePaste', { total: num(total) }), ...extra.filter(([, k]) => k).map(([key, k]) => t(key, { n: num(k) }))].join(' ');
-  const trouble = [work.example && t('exampleNote'), work.failed.length && t('trouble', { names: work.failed.join(` ${t('and')} `) }), !work.example && !work.asked && t('notAsked'), work.stale && t('oldList', { date: day(list.date.slice(0, 10)) })].filter(Boolean);
+  const trouble = [work.example && t('exampleNote'), work.busy && t('stillAsking'), work.failed.length && t('trouble', { names: work.failed.join(` ${t('and')} `) }), !work.example && !work.asked && t('notAsked'), work.stale && t('oldList', { date: day(list.date.slice(0, 10)) })].filter(Boolean);
   $('trouble').hidden = !trouble.length;
   $('trouble').textContent = trouble.join(' ');
-  const pairs = refs.map((ref, i) => ({ ref, res: results[i] })), rank = (p) => Retract.ORDER.indexOf(p.res.status);
-  $('flagged').replaceChildren(...pairs.filter((p) => p.res.status !== 'none').sort((a, b) => rank(a) - rank(b)).map((p) => flaggedItem(p.ref, p.res)));
+  $('save').disabled = !!work.busy;
+  $('badBox').hidden = true;
+  if (work.docs) return renderDocs();
+  const { refs, results } = work, total = refs.length, n = count(results, 'retracted'), extra = [['alsoConcern', count(results, 'concern')], ['alsoPossible', count(results, 'possible')], ['alsoOther', count(results, 'corrected', 'reinstated', 'misc', 'notice')]];
+  $('verdict').textContent = t(n > 1 ? 'verdictN' : `verdict${n}`, { n: num(n) });
+  $('scope').textContent = [work.from === 'loose' ? t('scopeLoose', { total: num(total) }) : total === 1 ? t('scopeOne') : work.name ? t('scopeFile', { total: num(total), name: work.name }) : t('scopePaste', { total: num(total) }), ...extra.filter(([, k]) => k).map(([key, k]) => t(key, { n: num(k) }))].join(' ');
+  const pairs = refs.map((ref, i) => ({ ref, res: results[i] }));
+  $('flagged').replaceChildren(...pairs.filter((p) => p.res.status !== 'none').sort(byRank).map((p) => flaggedItem(p.ref, p.res)));
   const clean = pairs.filter((p) => p.res.status === 'none');
   $('cleanBox').hidden = !clean.length;
   $('cleanTitle').textContent = t(clean.length === 1 ? 'clean1' : 'cleanN', { n: num(clean.length) });
@@ -190,11 +282,15 @@ function render() { // called at the start and after a change of language
 }
 
 function save() {
-  const rows = work.refs.map((ref, i) => {
-    const res = work.results[i], main = res.records.find((r) => r.nature === (res.maybe || res.status)) || res.records[0];
+  const row = (ref, res) => {
+    const main = res.records.find((r) => r.nature === (res.maybe || res.status)) || res.records[0];
     return [ref.n || '', ref.text, t(res.status), main?.date || '', (main?.reasons || []).join('; '), main?.noticeDoi ? doiUrl(main.noticeDoi) : '', t(by[res.by] || by[res.checkedBy])];
-  });
-  download(t('outFile'), Kit.toCsv([['colNo', 'colRef', 'colStatus', 'colDate', 'colReason', 'colNotice', 'colBy'].map((k) => t(k)), ...rows], lang));
+  };
+  const head = ['colNo', 'colRef', 'colStatus', 'colDate', 'colReason', 'colNotice', 'colBy'].map((k) => t(k));
+  const rows = work.docs ? [[t('colFile'), t('colWhat'), ...head], ...work.docs.flatMap((d) => (d.error ? [[d.name, t('whatPaper'), '', '', t(d.error)]] : [
+    ...(d.paper ? [[d.name, t('whatPaper'), ...row({ text: [d.paper.title, d.paper.doi && doiUrl(d.paper.doi)].filter(Boolean).join(' ') }, d.res)]] : []), ...d.refs.map((r, i) => [d.name, t('whatRef'), ...row(r, d.results[i])])]))]
+    : [head, ...work.refs.map((ref, i) => row(ref, work.results[i]))];
+  download(t('outFile'), Kit.toCsv(rows, lang));
 }
 
 $('go').onclick = () => { const text = $('paste').value; if (!text.trim()) { message = ['pasteFirst']; render(); return $('paste').focus(); } run(Refs.fromAny(text), null, 'list'); };
@@ -207,6 +303,39 @@ $('refresh').onclick = async () => {
   setBusy(null);
   render();
 };
-onFiles(([file]) => openFile(file));
+
+// ---------- opening files and folders ----------
+async function walkHandle(handle, path = handle.name) {
+  if (handle.kind === 'file') return [{ path, file: await handle.getFile() }];
+  const out = [];
+  for await (const child of handle.values()) out.push(...await walkHandle(child, `${path}/${child.name}`));
+  return out;
+}
+async function walkEntry(entry) {
+  if (entry.isFile) return [{ path: entry.fullPath.slice(1), file: await new Promise((ok, no) => { entry.file(ok, no); }) }];
+  const reader = entry.createReader(), out = [];
+  for (;;) { // readEntries gives at most 100 at a time
+    const part = await new Promise((ok, no) => { reader.readEntries(ok, no); });
+    if (!part.length) return out;
+    for (const e of part) out.push(...await walkEntry(e));
+  }
+}
+let dropped = null; // what was dropped, when a folder is part of it
+addEventListener('drop', (e) => { // before the one in the kit, which only knows files
+  const items = [...(e.dataTransfer?.items || [])].filter((i) => i.kind === 'file'), entries = items.map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.some((x) => x.isDirectory)) return;
+  // On a page opened from disk Chrome refuses to list a dropped folder in the older way, so the newer way goes first.
+  const handles = items.map((i) => i.getAsFileSystemHandle?.());
+  dropped = Promise.all(handles).then((hs) => Promise.all(hs.map((h) => walkHandle(h)))).catch(() => Promise.all(entries.map(walkEntry))).then((x) => x.flat());
+});
+onFiles(async (picked) => {
+  const drop = dropped;
+  dropped = null;
+  let files = picked.map((file) => ({ path: file.webkitRelativePath || file.name, file }));
+  if (drop) { setBusy('busyRead'); try { files = await drop; } catch { message = ['noFolder']; setBusy(null); return render(); } }
+  if (files.length === 1 && !drop && !files[0].file.webkitRelativePath && !await isPdf(files[0].file).catch(() => false)) return openFile(files[0].file);
+  await runDocs(files);
+});
+$('folder').onchange = (e) => $('files').onchange(e);
 start();
 store('readonly', (s) => s.get('now')).then((kept) => { if (!list && kept?.records?.length) setList(kept.records, kept.date, kept.fetched); }).catch(() => {}); // so that the date shows at once
