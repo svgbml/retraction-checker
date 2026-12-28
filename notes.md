@@ -1,0 +1,4 @@
+- Controleert nu ook pdf's: één bestand, meerdere bestanden of een hele map met submappen.
+- Per pdf zie je of het artikel zelf is ingetrokken en hoeveel bronnen in de literatuurlijst dat zijn.
+- Bij grote mappen staat het antwoord over de artikelen zelf er eerst; daarna volgen de bronnen.
+- De melding van een intrekking wordt niet meer als ingetrokken artikel getoond.

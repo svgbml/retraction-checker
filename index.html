@@ -12,7 +12,8 @@
 <header>
   <h1 data-t="app"></h1>
   <div class="row">
-    <label class="file"><span data-t="choose"></span><input type="file" id="files" accept=".docx,.bib,.ris,.nbib,.txt,.csv"></label>
+    <label class="file"><span data-t="choose"></span><input type="file" id="files" multiple accept=".pdf,.docx,.bib,.ris,.nbib,.txt,.csv"></label>
+    <label class="file"><span data-t="chooseFolder"></span><input type="file" id="folder" webkitdirectory></label>
     <button type="button" id="clear" data-t="clear"></button>
     <button type="button" id="help" data-t="help"></button>
     <button type="button" id="lang"></button>
@@ -39,6 +40,7 @@
     <p id="scope"></p>
     <p id="trouble" class="trouble" hidden></p>
     <ol id="flagged"></ol>
+    <details id="badBox" open hidden><summary id="badTitle"></summary><ol id="bad"></ol></details>
     <details id="cleanBox"><summary id="cleanTitle"></summary><p id="cleanNote"></p><ol id="clean"></ol></details>
   </section>
 </main>
@@ -58,12 +60,14 @@
   <label class="pick"><span data-t="theme"></span><select id="theme"></select></label>
   <form method="dialog"><button class="act" data-t="close"></button></form>
 </dialog>
+<!-- PACK -->
 <script src="tool.js"></script>
 <script src="kit-text.js"></script>
 <script src="kit.js"></script>
 <script src="docx.js"></script>
 <script src="calc.js"></script>
 <script src="refs.js"></script>
+<script src="pdf.js"></script>
 <script src="online.js"></script>
 <script src="example.js"></script>
 <script src="text.js"></script>

@@ -97,6 +97,7 @@ const Retract = (() => {
     const m = s.match(/10\.\d{4,9}\/[^\s"<>{}|\\^`]+/);
     if (!m) return '';
     let d = m[0].toLowerCase().replace(/[\u200b-\u200d\u2060\ufeff]/g, '').replace(/[‐‑‒–]/g, '-');
+    d = d.replace(/^(10\.\d{4,9}\/.{4,}?)\.?\1$/, '$1'); // the text and the address behind it, stuck together
     for (let before = ''; before !== d;) {
       before = d;
       d = d.replace(/[.,;:'’”*]+$/, '');
@@ -115,7 +116,7 @@ const Retract = (() => {
   };
   // A web address can hold more than the DOI itself.
   const doiForms = (d) => {
-    const cut = d.replace(/[?#].*$/, '').replace(/\/(?:full|abstract|pdf|epdf|fulltext|html|meta|summary)(?:\/.*)?$/, '').replace(/\.(?:full|abstract)?(?:\.?pdf|\.full|\.abstract)$/, '');
+    const cut = d.replace(/[?#&].*$/, '').replace(/\/(?:full|abstract|pdf|epdf|fulltext|html|meta|summary)(?:\/.*)?$/, '').replace(/\.(?:full|abstract)?(?:\.?pdf|\.full|\.abstract)$/, '');
     return [...new Set([d, cut, cut.replace(/v\d+$/, '')])];
   };
 
@@ -185,14 +186,14 @@ const Retract = (() => {
   }
   const newestFirst = (rs) => [...new Set(rs)].sort((a, b) => b.date.localeCompare(a.date));
 
-  // ref: { text, links?, doi?, pmid? }  ->  { status, by, records, marks, checkedBy }
+  // ref: { text, links?, doi?, pmid?, says? }  ->  { status, by, records, marks, checkedBy }
   // status: retracted, concern, corrected, reinstated, misc, notice (the reference is the notice itself), possible, none
   // by: doi, pmid or title. checkedBy: what a reference without a match could be looked up by.
   function check(ref, idx) {
     const found = doisIn(ref.text), dois = [...new Set([...(ref.doi ? [cleanDoi(ref.doi)] : []), ...found.map((f) => f.doi), ...(ref.links || []).flatMap((l) => doisIn(l).map((f) => f.doi))])].filter(Boolean);
     const pm = ref.text.match(/\bPMID\s*:?\s*(\d{4,9})|pubmed\.ncbi\.nlm\.nih\.gov\/(\d{4,9})|ncbi\.nlm\.nih\.gov\/pubmed\/(\d{4,9})/i), pmid = ref.pmid || pm?.[1] || pm?.[2] || pm?.[3] || '';
     const checkedBy = dois.length ? 'doi' : pmid ? 'pmid' : 'title';
-    const says = /(?:^|[\s.([])(?:retracted(?: article)?|withdrawn|ingetrokken)\s*[:)\]]|\[retracted\b/i.test(ref.text);
+    const says = ref.says ?? /(?:^|[\s.([])(?:retracted(?: article)?|withdrawn|ingetrokken)\s*[:)\]]|\[retracted\b/i.test(ref.text);
     const result = (status, by, records, marks, extra) => ({ status, by, records: newestFirst(records), marks, checkedBy, says, dois, pmid, ...extra });
     const markDoi = (d) => found.filter((f) => f.doi === d).map((f) => [f.at, f.end]);
 
@@ -224,8 +225,8 @@ const Retract = (() => {
 
   // Adds what Crossref and PubMed answered to a result from the list. extra: records with a source.
   function merge(res, extra) {
-    if (!extra.length) return res;
-    const known = ['possible', 'none', 'notice'].includes(res.status) ? [] : res.records;
+    if (!extra.length || res.status === 'notice') return res; // publishers also put "Retracted:" above the notice, and that is not the paper
+    const known = ['possible', 'none'].includes(res.status) ? [] : res.records;
     const records = newestFirst([...known, ...extra.filter((e, i) => !known.some((k) => k.nature === e.nature) && extra.findIndex((x) => x.nature === e.nature) === i)]);
     return { ...res, status: statusOf(records), by: known.length ? res.by : extra[0].by, records, why: undefined, marks: known.length ? res.marks : [] };
   }

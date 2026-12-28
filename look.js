@@ -4,6 +4,8 @@
 const { chromium } = require('playwright');
 const { execFileSync } = require('node:child_process');
 const TOOL = require('./tool.js');
+require('./example.js');
+const { makePdf, folder } = require('./test-pdf.js');
 (async () => {
   execFileSync(process.execPath, [`${__dirname}/build.js`]);
   const browser = await chromium.launch(), problems = [];
@@ -23,6 +25,15 @@ const TOOL = require('./tool.js');
     await shot('start');
     await page.click('#example');
     await shot('example');
+    // Not in the starter kit: several files with invented PDFs, checked against the invented list.
+    await page.click('#clear');
+    await page.uncheck('#online');
+    await page.setInputFiles('#files', { name: 'retraction_watch.csv', mimeType: 'text/csv', buffer: Buffer.from(Example.list) });
+    await page.waitForFunction(() => document.getElementById('status').textContent);
+    await page.setInputFiles('#files', Object.entries(folder).map(([name, pages]) => ({ name, mimeType: 'application/pdf', buffer: makePdf(pages) })));
+    await page.waitForSelector('#work:not([hidden])');
+    await page.waitForFunction(() => document.getElementById('busy').hidden);
+    await shot('folder');
     await page.click('#help');
     await shot('help');
     await context.close();
