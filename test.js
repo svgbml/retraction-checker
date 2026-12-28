@@ -131,9 +131,9 @@ test('Crossref and PubMed add what the list misses, and a failure is reported', 
   assert.equal(results[3].records[0].date, '2026-03-04');
   assert.ok(asked.every((u) => !/Blowfly|Dorrestijn|Aalders/i.test(u)), 'only numbers are sent');
   let turn = 0;
-  const many = Array.from({ length: 90 }, (_, i) => look(`10.5555/many.${i}`)), partly = await Online.add(many, async (url) => (url.includes('crossref') && ++turn === 2 ? { ok: false, status: 400 } : reply({ message: { items: [{ DOI: '10.5555/many.85', title: ['x'], 'updated-by': [{ type: 'retraction', DOI: '10.5555/n2' }] }] } })));
+  const many = Array.from({ length: 200 }, (_, i) => look(`10.5555/many.${i}`)), partly = await Online.add(many, async (url) => (url.includes('crossref') && ++turn === 2 ? { ok: false, status: 400 } : reply({ message: { items: [{ DOI: '10.5555/many.185', title: ['x'], 'updated-by': [{ type: 'retraction', DOI: '10.5555/n2' }] }] } })));
   assert.deepEqual(partly.failed, ['Crossref']);
-  assert.equal(partly.results[85].status, 'retracted', 'one missed question does not lose the others');
+  assert.equal(partly.results[185].status, 'retracted', 'one missed question does not lose the others');
   const down = await Online.add(first, async () => ({ ok: false, status: 403 }));
   assert.deepEqual(down.failed, ['Crossref', 'PubMed']);
   assert.deepEqual(down.results.map((r) => r.status), first.map((r) => r.status));

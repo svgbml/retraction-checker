@@ -51,7 +51,7 @@ Met openbare artikelen uit [PubMed Central](https://pmc.ncbi.nlm.nih.gov/tools/o
 - Geen van de bronnen is compleet. *Geen melding* betekent niet dat een artikel betrouwbaar is.
 - Zonder DOI wordt alleen in Retraction Watch gezocht. Zet dus DOI's in je lijst.
 - Een gescande pdf zonder tekst kan niet worden gelezen. Zulke bestanden staan apart in het resultaat.
-- Crossref staat één vraag per seconde toe. Een map met honderden pdf's duurt daardoor enkele minuten; of de artikelen zelf zijn ingetrokken, zie je eerst.
+- Crossref staat één vraag per seconde toe. De 158 pdf's hierboven, samen 6.396 bronnen, duurden als één map 8 minuten. Of de artikelen zelf zijn ingetrokken, zie je veel eerder. In die proef gaf Crossref op een deel van de vragen geen antwoord; dat staat dan boven het resultaat.
 - Niet getest in Firefox en Safari.
 - Het [ICMJE](https://www.icmje.org/recommendations/) schrijft dat auteurs zelf controleren dat ze geen ingetrokken artikelen citeren, behalve om naar de intrekking te verwijzen.
 

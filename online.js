@@ -44,7 +44,7 @@ const Online = (() => {
       if (list.length) out.set(item.DOI.toLowerCase(), list);
     };
     // A comma separates filters, so a DOI with a comma has to be asked for by itself.
-    await each([...chunks(dois.filter((d) => !d.includes(',')), 40), ...dois.filter((d) => d.includes(','))], async (part) => {
+    await each([...chunks(dois.filter((d) => !d.includes(',')), 80), ...dois.filter((d) => d.includes(','))], async (part) => {
       await pause();
       if (typeof part === 'string') { const one = await json(`${CROSSREF}/${encodeURIComponent(part)}`, get); if (one?.message) take(one.message); return; }
       const r = await json(`${CROSSREF}?filter=${part.map((d) => `doi:${encodeURIComponent(d)}`).join(',')}&select=DOI,title,updated-by&rows=${part.length}`, get);
@@ -74,7 +74,7 @@ const Online = (() => {
   // progress(part) may throw to stop. When a source stops answering, what it did answer still counts.
   async function add(results, get = (...a) => fetch(...a), progress = () => {}) {
     const dois = [...new Set(results.flatMap((r) => r.dois.flatMap(Retract.doiForms)))], pmids = [...new Set(results.map((r) => r.pmid).filter(Boolean))], failed = [], titles = new Map(), c = new Map(), p = new Map();
-    const commas = dois.filter((d) => d.includes(',')).length, total = Math.ceil((dois.length - commas) / 40) + commas + Math.ceil((dois.length + pmids.length) / 40);
+    const commas = dois.filter((d) => d.includes(',')).length, total = Math.ceil((dois.length - commas) / 80) + commas + Math.ceil((dois.length + pmids.length) / 40);
     let done = 0;
     const step = () => progress(++done / total);
     await Promise.all([
